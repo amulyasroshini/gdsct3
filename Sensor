@@ -1,0 +1,144 @@
+#define DHT11_PIN 4
+
+// ---------------- Binary Conversion ----------------
+
+void dec2bin(uint16_t n) {
+  for (int i = 15; i >= 0; i--) {
+    Serial.print((n >> i) & 1);
+  }
+}
+
+void dec2bin8(uint8_t n) {
+  for (int i = 7; i >= 0; i--) {
+    Serial.print((n >> i) & 1);
+  }
+}
+  
+// ---------------- DHT11 Timing ----------------
+
+void wait_for_dht11() {
+  delay(2000);   // Required after boot for DHT11
+}
+
+void start_signal(uint8_t pin) {
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, LOW);
+  delay(18);                    // ≥18 ms LOW
+  digitalWrite(pin, HIGH);
+  delayMicroseconds(30);
+  pinMode(pin, INPUT_PULLUP);   // ESP32 stable idle
+}
+
+// ---------------- Read DHT11 ----------------
+
+void read_dht11(uint8_t pin) {
+
+  uint16_t rawHumidity = 0;
+  uint16_t rawTemperature = 0;
+  uint8_t checkSum = 0;
+  uint16_t data = 0;
+
+  uint8_t humi, humd, tempi, tempd;
+  unsigned long startTime;
+  byte live;
+
+  for (int8_t i = -3; i < 80; i++) {
+
+    startTime = micros();
+
+    do {
+      live = micros() - startTime;
+      if (live > 100) {
+        Serial.println("ERROR_TIMEOUT");
+        return;
+      }
+    } while (digitalRead(pin) == ((i & 1) ? HIGH : LOW));
+
+    if (i >= 0 && (i & 1)) {
+      data <<= 1;
+
+      // Bit decision using HIGH pulse width
+      if (live > 30) {
+        data |= 1;
+      }
+    }
+
+    switch (i) {
+      case 31:
+        rawHumidity = data;
+        data = 0;
+        break;
+
+      case 63:
+        rawTemperature = data;
+        data = 0;
+        break;
+
+      case 79:
+        checkSum = data;
+        data = 0;
+        break;
+    }
+  }
+
+  Serial.println("Humidity:");
+  dec2bin(rawHumidity);
+  Serial.print("\t");
+
+  humi = rawHumidity >> 8;
+  humd = rawHumidity & 0xFF;
+
+  dec2bin8(humi);
+  Serial.print("\t");
+  dec2bin8(humd);
+  Serial.print("\t");
+
+  Serial.print(humi);
+  Serial.print(".");
+  Serial.print(humd);
+  Serial.println("%\n");
+
+  Serial.println("Temperature (Celsius):");
+  dec2bin(rawTemperature);
+  Serial.print("\t");
+
+  tempi = rawTemperature >> 8;
+  tempd = rawTemperature & 0xFF;
+
+  dec2bin8(tempi);
+  Serial.print("\t");
+  dec2bin8(tempd);
+  Serial.print("\t");
+
+  Serial.print(tempi);
+  Serial.print(".");
+  Serial.print(tempd);
+  Serial.println(" C\n");
+
+  Serial.println("Checksum Byte:");
+  dec2bin8(checkSum);
+  Serial.println();
+
+  dec2bin8(tempi + tempd + humi + humd);
+  Serial.println();
+
+  if (checkSum == (uint8_t)(tempi + tempd + humi + humd)) {
+    Serial.println("CHECKSUM_OK");
+  } else {
+    Serial.println("CHECKSUM_ERROR");
+  }
+
+  Serial.println("\n------------------------\n");
+}
+
+void setup() {
+  Serial.begin(115200);
+  Serial.println("ESP32-WROVER : DHT11 Driver");
+  wait_for_dht11();
+}
+
+void loop() {
+  start_signal(DHT11_PIN);
+  read_dht11(DHT11_PIN);
+  delay(2000);   // DHT11 sampling interval
+}
